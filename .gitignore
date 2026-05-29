@@ -1,0 +1,5 @@
+node_modules/
+# build artifact: regenerate with `npm install && npm run build`
+flextree.js
+# bleeding edge: no lockfile, resolve latest on every install
+package-lock.json

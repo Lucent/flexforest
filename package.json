@@ -1,0 +1,16 @@
+{
+	"name": "flexforest",
+	"version": "0.1.0",
+	"description": "Retained-mode forest view and tidy packer for variable-height and layered trees, extending d3-flextree. flextree.js is a build artifact: esbuild bundles d3-flextree (and its d3-hierarchy dependency) into one self-contained ESM module the app imports directly, with no runtime resolution. Run `npm install && npm run build` after cloning.",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "esbuild node_modules/d3-flextree/index.js --bundle --format=esm --outfile=flextree.js"
+	},
+	"dependencies": {
+		"d3-flextree": ">=2.1.2"
+	},
+	"devDependencies": {
+		"esbuild": ">=0.28.0"
+	}
+}
