@@ -40,5 +40,6 @@
 .ff-graph.grabbing .node { pointer-events: none; }
 
 /* Fold tag chrome (the +/- toggles that hang off a node's top/bottom edge). Colours and
-   text metrics come from the app; the pointer affordance is the library's. */
-.ctoggle { cursor: pointer; }
+   text metrics come from the app; the pointer affordance is the library's -- including
+   user-select:none so dragging or double-tapping a +/- never selects its glyph. */
+.ctoggle { cursor: pointer; user-select: none; }

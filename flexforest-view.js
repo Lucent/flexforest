@@ -90,7 +90,9 @@ export class FlexForest {
 	// ---------- the one entry point ----------
 	// scene = { nodes:Set, children:key->[key], roots:[key], crossEdges:[{from,to}],
 	//           sidecars:[{key,anchor,side}], sidecarEdges:[{anchor,key,side}],
-	//           origin, anchorKeys:[key], fit?:bool (default true), collapseFirst?:bool }
+	//           origin, anchorKeys:[key], fit?:bool (default true), collapseFirst?:bool,
+	//           fitKeys?:[key] (when autofit is engaged, frame just these -- e.g. an opened node
+	//           plus its new children -- instead of the whole forest) }
 	// Returns a Promise that settles when the animation is done.
 	update(scene) {
 		this._finalizeAnim();
@@ -151,6 +153,18 @@ export class FlexForest {
 
 	fit() { if (this.lastBounds) this.fitTo(this.lastBounds, this._cssTime("--ff-glide")); }
 
+	// Bounding box (top-left .. bottom-right, scene coords) of a subset of keys.
+	_boundsOf(keys, geo, H) {
+		const nodeW = this.config.nodeW;
+		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+		for (const k of keys) {
+			const p = geo[k];
+			minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+			maxX = Math.max(maxX, p.x + nodeW); maxY = Math.max(maxY, p.y + H[k]);
+		}
+		return [minX, minY, maxX, maxY];
+	}
+
 	// ---------- reconcile (the draw pass) ----------
 	_applyReconcile(scene, specs, H, geo, bounds) {
 		const {nodes, sidecars, origin, fit = true} = scene;
@@ -175,6 +189,9 @@ export class FlexForest {
 
 		this._reconcileEdges(scene, geo, H, specs);
 		this.lastPos = geo; this.lastH = H; this.lastBounds = bounds;
+		// when the app names a subset to frame (an expand: the opened node + its new descendants),
+		// autofit targets that region instead of the whole tree
+		const fitBounds = scene.fitKeys && scene.fitKeys.length ? this._boundsOf(scene.fitKeys, geo, H) : null;
 
 		// A wholly-unrelated swap (everything new) has no framing worth preserving; re-arm
 		// autofit and just build the new map, clearing the old at once.
@@ -182,9 +199,9 @@ export class FlexForest {
 		if (replace && added.length === items.length) {
 			this.userMoved = false;
 			this._dropLeavers(removed);
-			return this._stagger(added, [], origin, false, bounds, fit);
+			return this._stagger(added, [], origin, false, bounds, fit, fitBounds);
 		}
-		return this._stagger(added, removed, origin, replace, bounds, fit);
+		return this._stagger(added, removed, origin, replace, bounds, fit, fitBounds);
 	}
 
 	_reconcileEdges(scene, geo, H, specs) {
@@ -227,7 +244,7 @@ export class FlexForest {
 	// it into each node's opacity delay. Removals retract leaves-first, builds grow outward
 	// trailing the destroy by --ff-chase; a full swap clears centre-first. Returns the
 	// settle time so the caller can resolve its promise.
-	_stagger(added, removed, originKey, replace, bounds, fit) {
+	_stagger(added, removed, originKey, replace, bounds, fit, fitBounds) {
 		const nodeW = this.config.nodeW;
 		const origin = this.nodeEls[originKey] || this.nodeEls[added[0]] || this.nodeEls[removed[0]];
 		const ffd = {};
@@ -260,7 +277,10 @@ export class FlexForest {
 		const rate = this._cssNum("--ff-rate"), fade = this._cssTime("--ff-fade"), glide = this._cssTime("--ff-glide");
 		const maxDelay = Object.values(ffd).reduce((m, v) => Math.max(m, v), 0) * rate;
 		const settle = maxDelay + glide;
-		if (fit && bounds && !this.userMoved) this.fitTo(bounds, settle);
+		if (fit && !this.userMoved) {
+			if (fitBounds) this.frameRegion(fitBounds, settle);   // frame just the opened subset
+			else if (bounds) this.fitTo(bounds, settle);          // frame the whole forest
+		}
 		if (removed.length) {
 			clearTimeout(this._sweepTimer);
 			this._sweepTimer = setTimeout(() => { this._dropLeavers(removed); this._sweepTimer = null; }, maxDelay + fade + 50);
@@ -417,6 +437,28 @@ export class FlexForest {
 		const ny = Math.max(margin / 2, (rect.height - h * ns) / 2) - minY * ns;
 		if (ms === 0) { this.stopCam(); this.tx = nx; this.ty = ny; this.scale = ns; this.applyTransform(); }
 		else this.animateTo(nx, ny, ns, ms);
+	}
+	// Bring a region (a subset's bounds) into view without refitting the whole forest: zoom out
+	// only if it doesn't fit at the current scale (never zoom in), then pan the minimum to seat
+	// it inside the margins -- so expanding a node scrolls down to its new children. Leaves
+	// userMoved untouched (only called while autofit is engaged).
+	frameRegion(bounds, ms) {
+		const [minX, minY, maxX, maxY] = bounds;
+		const rect = this.svg.getBoundingClientRect(), m = 40;
+		const w = maxX - minX, h = maxY - minY;
+		const ns = Math.min(this.scale, Math.min((rect.width - 2 * m) / w, (rect.height - 2 * m) / h, 1.4));
+		if (ns < this.scale) {                            // too big at the current zoom: zoom out and centre it
+			const nx = (rect.width - w * ns) / 2 - minX * ns;
+			const ny = (rect.height - h * ns) / 2 - minY * ns;
+			this.animateTo(nx, ny, ns, ms);
+			return;
+		}
+		const x1 = minX * ns + this.tx, y1 = minY * ns + this.ty;   // fits at the current scale: pan minimally
+		const x2 = maxX * ns + this.tx, y2 = maxY * ns + this.ty;
+		let dx = 0, dy = 0;
+		if (x1 < m) dx = m - x1; else if (x2 > rect.width - m) dx = rect.width - m - x2;
+		if (y1 < m) dy = m - y1; else if (y2 > rect.height - m) dy = rect.height - m - y2;
+		if (dx || dy) this.animateTo(this.tx + dx, this.ty + dy, ns, ms);
 	}
 	// Pan just enough to bring a node fully into view; if already visible, do nothing.
 	panIntoView(key) {
