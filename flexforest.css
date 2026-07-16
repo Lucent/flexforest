@@ -1,14 +1,16 @@
 /* flexforest default stylesheet -- motion + structure only. Colours, fills, and strokes
    are the app's; this file owns the cascade that makes the view move. It is the source of
-   truth for timing: the view JS reads --ff-rate / --ff-fade to size the camera glide and
-   the leaver sweep, and writes a per-node --ff-d (a scene-px distance from the wave origin)
-   that CSS turns into each node's opacity delay. Override the colour rules in your own
+   truth for timing: the view JS reads --ff-rate / --ff-glide back only to size the camera
+   glide to the ripple it scheduled, and writes per-element state -- --ff-d (a scene-px
+   distance from the wave origin), .leave, --ff-cam (a per-move camera duration) -- that
+   the cascade turns into delays, fades, and glides. Override the colour rules in your own
    sheet; override these custom properties to retune the motion. Do not move the durations
    into JS -- if 0.3s lives here, this is where it lives.
 
    Two timelines, enforced by where the delay lands:
-     - position (transform on nodes, d on edges) transitions with NO delay  -> one shot,
-       every survivor and every line glides to its final place together;
+     - position (transform on nodes, d on edges, transform on the scene = the camera)
+       transitions with NO delay  -> one shot, every survivor, every line, and the camera
+       glide to their final places together;
      - presence (opacity) transitions WITH the per-node delay                -> ripples
        outward from the origin as nodes enter/leave.
    That split is the whole continuity model: reflow is instant-and-together, only
@@ -29,9 +31,16 @@
                     opacity var(--ff-fade) ease calc(var(--ff-d) * var(--ff-rate) * 1ms); }
 .edge { transition: d var(--ff-glide) ease 0s,
                     opacity var(--ff-fade) ease calc(var(--ff-d) * var(--ff-rate) * 1ms); }
-/* Enter and leave are the same resting state -- opacity 0; the view toggles the class and
-   the cascade fades each node in/out after its own delay. */
-.node.enter, .node.leave, .edge.enter, .edge.leave { opacity: 0; }
+/* Entry is declarative: a freshly inserted node or edge starts transparent and fades in
+   after its own delay -- no class, no scheduled frame. Exit is .leave, the same resting
+   transparency; the view removes the element when the fade's transitionend lands. */
+@starting-style { .node, .edge { opacity: 0; } }
+.node.leave, .edge.leave { opacity: 0; }
+
+/* The camera: the scene's transform is a transition like any other -- the view writes the
+   pose and a per-move duration (--ff-cam, ms; 0 while a pointer drags, so the scene
+   tracks it exactly). Ease-out cubic so programmatic moves land softly. */
+.ff-scene { transition: transform calc(var(--ff-cam, 0) * 1ms) cubic-bezier(0.33, 1, 0.68, 1); }
 
 /* Camera surface. touch-action:none hands every gesture to the view's pointer handling. */
 .ff-graph { touch-action: none; cursor: grab; }
@@ -39,7 +48,20 @@
 /* During a pan, content must not eat the drag as a click. */
 .ff-graph.grabbing .node { pointer-events: none; }
 
-/* Fold tag chrome (the +/- toggles that hang off a node's top/bottom edge). Colours and
-   text metrics come from the app; the pointer affordance is the library's -- including
-   user-select:none so dragging or double-tapping a +/- never selects its glyph. */
-.ctoggle { cursor: pointer; user-select: none; }
+/* Fold tags: an HTML pill in a 1x1 foreignObject pinned to the midpoint of the node's
+   top/bottom edge. The browser sizes the label (width: max-content), this cascade centres
+   it (translate -50%,-50%) and draws the tail -- no JS text metrics anywhere. The pill's
+   half-height plus tail stays within --ff-edge-inset above (edges stop short of the tag).
+   Colours and font come from the app: border-color, background, color, font-size. */
+.ctfo { overflow: visible; }
+.ctoggle {
+	position: relative; width: max-content; transform: translate(-50%, -50%);
+	padding: 1px 6px; border: 1.2px solid; border-radius: 5px;
+	line-height: 12px; text-align: center; cursor: pointer; user-select: none;
+}
+.ctoggle::after {
+	content: ""; position: absolute; left: 50%; width: 6px; height: 6px;
+	background: inherit; border: inherit;
+}
+.ctoggle.down::after { bottom: -2.5px; transform: translateX(-50%) rotate(45deg); border-top: none; border-left: none; border-radius: 0 0 2px 0; }
+.ctoggle.up::after { top: -2.5px; transform: translateX(-50%) rotate(45deg); border-bottom: none; border-right: none; border-radius: 2px 0 0 0; }

@@ -19,16 +19,16 @@ Single-developer craft, not a product built to spec. Lean, modern, no frameworks
 
 The library owns **geometry, the SVG node/edge DOM, measurement, the reconcile, the two motion timelines, the camera, and pointer interaction**. It must never learn app vocabulary (posts, quotes, taxa) or touch app state, the URL, or data fetching.
 
-The app supplies, per node key: finished foreignObject **content**, a **class** string, and intent via callbacks — `renderNode` / `nodeClass` / `edgeClass` / `onActivate` / `onFold` — and hands over a forest **description** (`nodes, children, roots, crossEdges, sidecars, sidecarEdges`) plus hints (`origin`, `anchorKeys`, `fit`, `collapseFirst`). The app owns data, state, hash, and routing; the library reports user intent and otherwise stays a black box. The app reaches into library DOM only via `getElement(key)`.
+The app supplies, per node key: a **content builder** (`content()` returns the finished card element, built once — measured offscreen, then adopted into the node; never markup strings), a **class** string, and intent via callbacks — `renderNode` / `nodeClass` / `edgeClass` / `onActivate` / `onFold` — and hands over a forest **description** (`nodes, children, roots, crossEdges, sidecars, sidecarEdges`) plus hints (`origin`, `anchorKeys`, `fit`, `collapseFirst`). The app owns data, state, hash, and routing; the library reports user intent and otherwise stays a black box. The app reaches into library DOM only via `getElement(key)`.
 
 ## Two-timeline animation — the heart of the view
 
 Two independent timelines per render; do not conflate them:
 
-- **Position (reflow): one synchronized shot, no delay.** Every survivor's `transform` and every edge's `d` are written in one pass and glide together via the CSS transitions, anchored on a chosen survivor so unchanged subtrees don't move. This is the continuity.
-- **Presence (create/destroy): a ripple.** Only `.enter`/`.leave` (opacity) is staggered — JS writes a per-node `--ff-d` (scene-px distance from the wave origin) and CSS turns it into the opacity delay.
+- **Position (reflow): one synchronized shot, no delay.** Every survivor's `transform` and every edge's `d` are written in one pass and glide together via the CSS transitions, anchored on a chosen survivor so unchanged subtrees don't move. This is the continuity. The camera is on this timeline too: the scene transform is a CSS transition (`--ff-cam` carries each move's duration, 0 while a pointer drags), and JS reads the computed matrix back only to freeze a glide mid-flight.
+- **Presence (create/destroy): a ripple.** Only opacity is staggered — JS writes a per-node `--ff-d` (scene-px distance from the wave origin) and CSS turns it into the opacity delay. Entry is declarative (`@starting-style`); exit is `.leave`, and each leaver removes itself when its fade's `transitionend` lands.
 
-**The delay lands on opacity only, never on transform.** That split is structural, not stylistic — it's what makes reflow instant-and-together while appearance ripples. All timing (`--ff-glide`, `--ff-fade`, `--ff-rate`, `--ff-chase`, `--ff-edge-inset`) lives in `flexforest.css`. The library never schedules the ripple with timers; the cascade does.
+**The delay lands on opacity only, never on transform.** That split is structural, not stylistic — it's what makes reflow instant-and-together while appearance ripples. All timing (`--ff-glide`, `--ff-fade`, `--ff-rate`, `--ff-chase`, `--ff-edge-inset`) lives in `flexforest.css`. The library never schedules the ripple with timers; the cascade does, and reports back (`transitionend`) when it's done.
 
 ## Files
 
